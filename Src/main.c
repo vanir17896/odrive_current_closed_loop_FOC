@@ -61,6 +61,7 @@
 
 /* USER CODE BEGIN Includes */
 #include "drv8301.h"
+#include "pwm.h"
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -68,9 +69,14 @@
 /* USER CODE BEGIN PV */
 /* Private variables ---------------------------------------------------------*/
 
+//test drv8301.h
 volatile bool g_drv_ok = false;
 volatile drv8301_faults_t g_drv_faults = {0};
 
+//test pwm.h
+volatile uint32_t g_pwm_cnt = 0;
+volatile bool g_pwm_moe_after_sampling = true;  // mong doi: false
+volatile bool g_pwm_moe_after_on = false;       // mong doi: true
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -130,7 +136,7 @@ int main(void)
   // MX_TIM5_Init();
   MX_TIM13_Init();
   /* USER CODE BEGIN 2 */
-  __HAL_TIM_MOE_DISABLE_UNCONDITIONALLY(&htim1);
+  pwm_init();
 
   GPIO_InitTypeDef gpio = {0};
   gpio.Pin = GPIO_4_Pin;
@@ -141,7 +147,15 @@ int main(void)
   HAL_GPIO_WritePin(GPIO_4_GPIO_Port, GPIO_4_Pin, GPIO_PIN_SET);
 
   g_drv_ok = drv8301_init();
-  g_drv_faults = drv8301_read_faults();
+    pwm_sampling_start();
+  g_pwm_moe_after_sampling = pwm_outputs_is_enabled();
+
+  /* Test bat cong suat 50% khong tai (CHUA NOI MOTOR) */
+  if (g_drv_ok)
+  {
+    pwm_outputs_on();
+    g_pwm_moe_after_on = pwm_outputs_is_enabled();
+  }
 
   /* USER CODE END 2 */
 
@@ -153,6 +167,7 @@ int main(void)
   /* USER CODE END WHILE */
 
   /* USER CODE BEGIN 3 */
+    g_pwm_cnt = TIM1->CNT;
     g_drv_faults = drv8301_read_faults();
     HAL_Delay(200);
   }
