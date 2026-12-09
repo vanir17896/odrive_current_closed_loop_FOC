@@ -62,6 +62,7 @@
 /* USER CODE BEGIN Includes */
 #include "drv8301.h"
 #include "pwm.h"
+#include "current_sense.h"
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -77,6 +78,13 @@ volatile drv8301_faults_t g_drv_faults = {0};
 volatile uint32_t g_pwm_cnt = 0;
 volatile bool g_pwm_moe_after_sampling = true;  // mong doi: false
 volatile bool g_pwm_moe_after_on = false;       // mong doi: true
+
+
+//test current_sense.h
+volatile bool g_adc_ok = false;
+volatile bool g_cal_ok = false;
+volatile uint32_t g_sample_hz = 0;
+volatile current_sense_state_t g_cs = {0};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -147,14 +155,12 @@ int main(void)
   HAL_GPIO_WritePin(GPIO_4_GPIO_Port, GPIO_4_Pin, GPIO_PIN_SET);
 
   g_drv_ok = drv8301_init();
-    pwm_sampling_start();
-  g_pwm_moe_after_sampling = pwm_outputs_is_enabled();
 
-  /* Test bat cong suat 50% khong tai (CHUA NOI MOTOR) */
-  if (g_drv_ok)
+  if(g_drv_ok)
   {
-    pwm_outputs_on();
-    g_pwm_moe_after_on = pwm_outputs_is_enabled();
+    g_adc_ok = adc_start();
+    pwm_sampling_start();
+    g_cal_ok = current_offset_calibrate();
   }
 
   /* USER CODE END 2 */
@@ -167,9 +173,11 @@ int main(void)
   /* USER CODE END WHILE */
 
   /* USER CODE BEGIN 3 */
-    g_pwm_cnt = TIM1->CNT;
-    g_drv_faults = drv8301_read_faults();
-    HAL_Delay(200);
+    uint32_t c0 = current_sense_get_state().sample_count;
+    HAL_Delay(1000);
+    g_cs = current_sense_get_state();
+    g_sample_hz = g_cs.sample_count - c0;
+
   }
   /* USER CODE END 3 */
 
@@ -234,7 +242,10 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
-
+void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
+{
+  (void)current_sense_on_adc_irq(hadc);
+}
 /* USER CODE END 4 */
 
 /**
