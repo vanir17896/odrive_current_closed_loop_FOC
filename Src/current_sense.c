@@ -1,6 +1,7 @@
 #include "current_sense.h"
 #include "adc.h"
 #include "pwm.h"
+#include "drv8301.h"
 
 static volatile uint16_t s_raw_ib = 0U;
 static volatile uint16_t s_raw_ic = 0U;
@@ -173,9 +174,21 @@ current_sense_state_t current_sense_get_state(void)
 
 
 
+float read_vbus(void)
+{
+    return ((float)s_raw_vbus * (ADC_VREF_V / ADC_FULL_SCALE)) * VBUS_DIVIDER_RATIO;
+}
 
+phase_currents_t read_phase_currents(void)
+{
+    const float adc_to_amp = CURRENT_SENSE_SIGN * (ADC_VREF_V / ADC_FULL_SCALE) / (DRV8301_SHUNT_GAIN * SHUNT_RESISTANCE_OHM);
 
-
+    phase_currents_t cur;
+    cur.ib = ((float)s_raw_ib - s_offset_ib) * adc_to_amp;
+    cur.ic = ((float)s_raw_ic - s_offset_ic) * adc_to_amp;
+    cur.ia = -cur.ib - cur.ic;
+    return cur;
+}
 
 
 

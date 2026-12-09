@@ -3,7 +3,7 @@
 
 
 #include <stdbool.h>
-#include <stdlib.h>
+#include <stdint.h>
 #include "stm32f4xx_hal.h"
 
 
@@ -15,6 +15,20 @@
 #define CURRENT_OFFSET_MIN_COUNTS       1800.0f // Vref / 2 = 1.64 ~~ 2048 counts
 #define CURRENT_OFFSET_MAX_COUNTS       2300.0f
 
+/* Odrive v3.6 56V hardware constants */
+#define ADC_VREF_V              3.3f
+#define ADC_FULL_SCALE          4096.0f
+#define VBUS_DIVIDER_RATIO      19.0f   /* 56V board: (18k + 1k) / 1k */
+#define SHUNT_RESISTANCE_OHM    0.0005f /* 0.5mOhm */
+#define CURRENT_SENSE_SIGN      (-1.0f)
+
+
+typedef struct
+{
+    float ia;
+    float ib;
+    float ic;
+}phase_currents_t;
 
 
 typedef struct
@@ -42,5 +56,13 @@ bool current_sense_is_calibrated(void);
 
 /* Get current raw data and offset for debug */
 current_sense_state_t current_sense_get_state(void);
+
+
+
+/* Convert raw_vbus ADC --> Voltage */
+float read_vbus(void);
+
+/* Convert raw Ib/Ic ADC to Amp and compute Ia = -Ib - Ic*/
+phase_currents_t read_phase_currents(void);
 
 #endif

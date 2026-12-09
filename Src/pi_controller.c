@@ -50,7 +50,7 @@ float pi_update(pi_ctrl_t *pi, float error)
 
     if(!saturated_high && !saturated_low)
     {
-        pi->integrator += pi->ki + pi->ts * error;
+        pi->integrator += pi->ki * pi->ts * error;
         pi->integrator = clampf(pi->integrator, pi->out_min, pi->out_max);
     }
 

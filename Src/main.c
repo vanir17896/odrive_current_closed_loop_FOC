@@ -87,9 +87,13 @@ volatile bool g_cal_ok = false;
 volatile uint32_t g_sample_hz = 0;
 volatile current_sense_state_t g_cs = {0};
 
+volatile float g_vbus = 0;
+volatile phase_currents_t g_cur = {0};
+
 // pi_controller.h
 static pi_ctrl_t g_pi_d;
 static pi_ctrl_t g_pi_q;
+
 
 /* USER CODE END PV */
 
@@ -214,10 +218,8 @@ int main(void)
   /* USER CODE END WHILE */
 
   /* USER CODE BEGIN 3 */
-    uint32_t c0 = current_sense_get_state().sample_count;
-    HAL_Delay(1000);
-    g_cs = current_sense_get_state();
-    g_sample_hz = g_cs.sample_count - c0;
+    g_vbus = read_vbus();
+    g_cur = read_phase_currents();
 
   }
   /* USER CODE END 3 */
