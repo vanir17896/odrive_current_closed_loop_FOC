@@ -74,7 +74,10 @@ bool pwm_is_bottom_sample(void)
 }
 
 
-
+bool pwm_outputs_is_enabled(void)
+{
+    return (READ_BIT(TIM1->BDTR, TIM_BDTR_MOE) != 0U);
+}
 
 
 

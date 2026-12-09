@@ -46,6 +46,10 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Src/drv8301.c
+    Src/pwm.c
+    Src/current_sense.c
+    Src/pi_controller.c
+    
 )
 
 # Add include paths

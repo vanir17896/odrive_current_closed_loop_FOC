@@ -63,6 +63,7 @@
 #include "drv8301.h"
 #include "pwm.h"
 #include "current_sense.h"
+#include "pi_controller.h" 
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -85,6 +86,11 @@ volatile bool g_adc_ok = false;
 volatile bool g_cal_ok = false;
 volatile uint32_t g_sample_hz = 0;
 volatile current_sense_state_t g_cs = {0};
+
+// pi_controller.h
+static pi_ctrl_t g_pi_d;
+static pi_ctrl_t g_pi_q;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -93,11 +99,46 @@ void MX_FREERTOS_Init(void);
 
 /* USER CODE BEGIN PFP */
 /* Private function prototypes -----------------------------------------------*/
+static void current_pi_init(void);
+static void motor_outputs_off(void);
+static bool motor_outputs_on(void);
 
 /* USER CODE END PFP */
 
 /* USER CODE BEGIN 0 */
+static void current_pi_init(void)
+{
+    /* Safe starting gains; tune with motor R and L later */
+    const float kp = 0.1f;
+    const float ki = 20.0f;
+    const float v_limit = 6.0f;
 
+    pi_init(&g_pi_d, kp, ki, PWM_CURRENT_LOOP_TS, -v_limit, v_limit);
+    pi_init(&g_pi_q, kp, ki, PWM_CURRENT_LOOP_TS, -v_limit, v_limit);
+}
+
+static void motor_outputs_off(void)
+{
+    pwm_outputs_off();
+    pi_reset(&g_pi_d);
+    pi_reset(&g_pi_q);
+}
+
+static bool motor_outputs_on(void)
+{
+    bool nfault_ok = (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_SET);
+
+    if (!drv8301_is_ready() || !nfault_ok || !current_sense_is_calibrated())
+    {
+        motor_outputs_off();
+        return false;
+    }
+
+    pi_reset(&g_pi_d);
+    pi_reset(&g_pi_q);
+    pwm_outputs_on();
+    return true;
+}
 /* USER CODE END 0 */
 
 /**

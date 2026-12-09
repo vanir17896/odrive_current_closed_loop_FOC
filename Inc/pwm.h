@@ -13,7 +13,7 @@
 #define PWM_PERIOD_TICKS        ((uint32_t)TIM_1_8_PERIOD_CLOCKS) //3500
 #define PWM_NEUTRAL_COMPARE     (PWM_PERIOD_TICKS / 2U)
 #define PWM_FREQ_HZ             ((float)TIM_1_8_CLOCK_HZ / (2.0f * (float)TIM_1_8_PERIOD_CLOCKS))
-#define PWM_CURRENT_LOOP_HZ     (PWM_FREQ_HZ / (float)(TIM_1_8RCR + 1U))
+#define PWM_CURRENT_LOOP_HZ     (PWM_FREQ_HZ / (float)(TIM_1_8_RCR + 1U))
 #define PWM_CURRENT_LOOP_TS     (1.0f / PWM_CURRENT_LOOP_HZ)
 
 /* config TIM1 to activate TRGO ADC, keep MOE = 0 */
