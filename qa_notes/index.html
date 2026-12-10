@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Q&A Notes — ODrive v3.6 FOC</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --mark-bg: #fef08a;
+      --mark-text: #713f12;
+      --danger-bg: #fef2f2;
+      --danger-border: #dc2626;
+      --danger-text: #991b1b;
+      --ok-bg: #f0fdf4;
+      --ok-border: #16a34a;
+      --ok-text: #166534;
+      --code-bg: #f1f5f9;
+      --code-text: #0f172a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 18px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+    }
+
+    #search {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    #search:focus {
+      border-color: var(--accent);
+    }
+
+    .count-badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .qa-list {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .qa-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .qa-header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .qa-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 0.85rem;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+      padding: 2px 8px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+
+    .qa-question {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 600;
+      flex: 1;
+    }
+
+    .qa-meta {
+      font-size: 0.78rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .qa-body {
+      padding: 16px 18px;
+      font-size: 0.95rem;
+    }
+
+    .qa-body ul {
+      margin: 8px 0;
+      padding-left: 20px;
+    }
+
+    .qa-body li {
+      margin: 6px 0;
+    }
+
+    mark {
+      background: var(--mark-bg);
+      color: var(--mark-text);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--code-text);
+      border: 1px solid var(--border);
+    }
+
+    .callout {
+      margin: 10px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border-left: 4px solid var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .callout.danger {
+      border-left-color: var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger-text);
+    }
+
+    .callout.ok {
+      border-left-color: var(--ok-border);
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .tag {
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Q&amp;A Notes — ODrive v3.6 FOC</h1>
+        <p class="subtitle">Ghi chú kỹ thuật ngắn gọn để tra cứu nhanh (gõ <code>111</code> ở đầu câu hỏi để lưu tự động).</p>
+      </div>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Tìm nhanh theo từ khóa, chân pin, thanh ghi, chủ đề..." />
+        <span class="count-badge" id="count-badge">1 Q&amp;A</span>
+      </div>
+    </header>
+
+    <main class="qa-list" id="qa-list">
+      <article class="qa-card" id="qa-01">
+        <div class="qa-header">
+          <span class="qa-num">#01</span>
+          <h2 class="qa-question">Thiết kế điều khiển trở xả (Brake Resistor) &amp; bảo vệ quá áp trên ODrive v3.6</h2>
+          <span class="qa-meta">2026-12-10</span>
+        </div>
+        <div class="qa-body">
+          <div class="callout danger">
+            <strong>Điểm phần cứng sống còn (<code>AuxHalfH.SchDoc</code>):</strong> Mạch Brake là <mark>cầu Half-Bridge hoàn chỉnh</mark> (<code>PB11 = AUX_H = TIM2_CH4</code>, <code>PB10 = AUX_L = TIM2_CH3</code>), IC lái <code>U6</code> <strong>không có dead-time cứng</strong> → cấm để <code>AUX_H</code> &amp; <code>AUX_L</code> cùng HIGH (nổ FET ngay). Cấm bật <code>AUX_H</code> 100% DC vì tụ bootstrap <code>C59 (0.1µF)</code> sẽ cạn → <mark>duty tối đa ≤ 90%</mark>.
+          </div>
+          <ul>
+            <li><strong>Cấu hình <code>TIM2</code>:</strong> Center-Aligned 84 MHz, <code>ARR = 4096</code> (~10.25 kHz), <code>DEADTIME = 40</code> ticks (~476 ns). Bắt buộc bật preload (<code>OC3PE</code>, <code>OC4PE</code>, <code>ARPE</code>), dùng <code>UDIS</code> khi cập nhật cặp <code>(CCR3, CCR4)</code> và giữ bất biến <mark>0 ≤ CCR3 ≤ 4056, 40 ≤ CCR4 ≤ 4097, CCR4 - CCR3 ≥ 40</mark>.</li>
+            <li><strong>Nguồn <code>GVDD</code>:</strong> <code>U6</code> lấy nguồn từ <code>GVDD</code> của DRV8301 (cần <code>EN_GATE = HIGH</code>). Khi OVP chỉ tắt motor (<code>TIM1 MOE = 0</code>), <mark>giữ <code>EN_GATE = HIGH</code></mark> để mạch xả tiếp tục xả hết áp dư.</li>
+            <li><strong>Tần số giám sát:</strong> Chạy trong <mark>ngắt ADC 8 kHz (125 µs)</mark>, không để ở <code>while(1)</code> 10 ms (vì tụ bus 3.76 mF có thể tăng ~2.66 V/ms khi hãm 10 A).</li>
+            <li><strong>4 lớp bảo vệ:</strong> (1) Hysteresis bật/tắt riêng (<code>V_BRAKE_ON</code> / <code>V_BRAKE_OFF</code>), (2) Chốt lỗi <code>OVP</code>/<code>UVP</code> ngắt motor không tự khởi động lại, (3) Sanity check lúc khởi động (<code>Vbus_init &lt; V_BRAKE_OFF</code>), (4) Giới hạn nhiệt năng <code>I²t</code> cho trở xả.</li>
+            <li><strong>Kiểm tra trước khi chạy:</strong> Đối chiếu <code>g_vbus</code> với đồng hồ VOM thực tế (schematic ghi <code>10k/1k = 11x</code>, code đang để <code>19x</code> cho bản 56V).</li>
+          </ul>
+          <div class="tags">
+            <span class="tag">Brake Resistor</span>
+            <span class="tag">TIM2</span>
+            <span class="tag">OVP</span>
+            <span class="tag">ODrive v3.6</span>
+          </div>
+        </div>
+      </article>
+      <!-- QA_LIST_END -->
+    </main>
+  </div>
+
+  <script>
+    const searchInput = document.getElementById('search');
+    const cards = Array.from(document.querySelectorAll('.qa-card'));
+    const badge = document.getElementById('count-badge');
+
+    function updateFilter() {
+      const q = searchInput.value.trim().toLowerCase();
+      let visible = 0;
+      cards.forEach((card) => {
+        const match = !q || card.textContent.toLowerCase().includes(q);
+        card.classList.toggle('hidden', !match);
+        if (match) visible++;
+      });
+      badge.textContent = `${visible} / ${cards.length} Q&A`;
+    }
+
+    searchInput.addEventListener('input', updateFilter);
+    updateFilter();
+  </script>
+</body>
+</html>
