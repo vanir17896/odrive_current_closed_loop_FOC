@@ -95,7 +95,7 @@ static bool as5047_spi_transfer(uint16_t tx_word, uint16_t * rx_word)
     {
         if(--guard == 0U)
         {
-            halwritepin(GPIO_4_GPIO_Port, GPIO_4_Pin, GPIO_PIN_SET);
+            HAL_GPIO_WritePin(GPIO_4_GPIO_Port, GPIO_4_Pin, GPIO_PIN_SET);
             return false;
         }
     }
@@ -129,3 +129,94 @@ void encoder_set_calibration(int8_t dir, float elec_offset);
 bool encoder_is_valid(void);
 
 encoder_state_t encoder_get_state(void);
+
+
+bool encoder_init(void)
+{
+    s_valid = false;
+    s_error_count = 0U;
+    s_dir = 1;
+    s_elec_offset = 0.0f;
+
+    /* set GPIO 4 as output high */
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin = GPIO_4_Pin;
+    gpio.Mode = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIO_4_GPIO_Port, &gpio);
+    HAL_GPIO_WritePin(GPIO_4_GPIO_Port, GPIO_4_Pin, GPIO_PIN_SET);
+
+    __HAL_SPI_ENABLE(&hspi3);
+
+    uint16_t dummy = 0U;
+    (void)as5047_spi_transfer(AS5047_CMD_READ_ERRFL, &dummy);
+    (void)as5047_spi_transfer(AS5047_CMD_READ_ANGLECOM, &dummy);
+
+    return encoder_update();
+}
+
+
+
+
+bool encoder_update(void)
+{
+    uint16_t rx = 0U;
+
+    if(!as5047_spi_transfer(AS5047_CMD_READ_ANGLECOM, &rx))
+    {
+        s_valid = false;
+        s_error_count++;
+        return false;
+    }
+
+    if(!as5047_check_even_parity(rx) || ((rx & AS5047_ERR_FLAG_BIT)!= 0U))
+    {
+        s_valid = false;
+        s_error_count++;
+        return false;
+    }
+
+    uint16_t raw = rx & AS5047_ANGLE_MASK;
+    s_raw_angle = raw;
+    s_mech_angle = ((float)raw * ENCODER_TWO_PI) / (float)ENCODER_CPR;
+    s_valid = true;
+    return true;
+
+
+}
+
+float get_electrical_angle(void)
+{
+    float raw_elec = (float)s_dir * (float)MOTOR_POLE_PAIRS * s_mech_angle - s_elec_offset;
+    return wrap_two_pi(raw_elec);
+}
+
+
+void encoder_set_calibration(int8_t dir, float elec_offset)
+{
+    s_dir = (dir >= 0) ? 1: -1;
+    s_elec_offset = wrap_two_pi(elec_offset);
+}
+
+bool encoder_is_valid(void)
+{
+    return s_valid;
+}
+
+encoder_state_t encoder_get_state(void)
+{
+    encoder_state_t st;
+    st.raw_angle = s_raw_angle;
+    st.mech_angle = s_mech_angle;
+    st.elec_angle = get_electrical_angle();
+    st.dir = s_dir;
+    st.elec_offset = s_elec_offset;
+    st.error_count = s_error_count;
+    st.valid = s_valid;
+    return st;
+}
+
+
+
+

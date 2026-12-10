@@ -49,7 +49,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Src/pwm.c
     Src/current_sense.c
     Src/pi_controller.c
-    
+    Src/encoder.c
+
 )
 
 # Add include paths

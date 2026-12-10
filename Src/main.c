@@ -64,6 +64,7 @@
 #include "pwm.h"
 #include "current_sense.h"
 #include "pi_controller.h" 
+#include "encoder.h"
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -94,6 +95,10 @@ volatile phase_currents_t g_cur = {0};
 static pi_ctrl_t g_pi_d;
 static pi_ctrl_t g_pi_q;
 
+
+// test encoder.h
+volatile bool g_enc_ok = false;
+volatile encoder_state_t g_enc = {0};
 
 /* USER CODE END PV */
 
@@ -190,23 +195,18 @@ int main(void)
   MX_TIM13_Init();
   /* USER CODE BEGIN 2 */
   pwm_init();
+  current_pi_init();
 
-  GPIO_InitTypeDef gpio = {0};
-  gpio.Pin = GPIO_4_Pin;
-  gpio.Mode = GPIO_MODE_OUTPUT_PP;
-  gpio.Pull = GPIO_NOPULL;
-  gpio.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(GPIO_4_GPIO_Port, &gpio);
-  HAL_GPIO_WritePin(GPIO_4_GPIO_Port, GPIO_4_Pin, GPIO_PIN_SET);
+  g_enc_ok = encoder_init();
 
   g_drv_ok = drv8301_init();
-
   if(g_drv_ok)
   {
     g_adc_ok = adc_start();
     pwm_sampling_start();
     g_cal_ok = current_offset_calibrate();
   }
+
 
   /* USER CODE END 2 */
 
@@ -220,6 +220,9 @@ int main(void)
   /* USER CODE BEGIN 3 */
     g_vbus = read_vbus();
     g_cur = read_phase_currents();
+    (void)encoder_update();
+    g_enc = encoder_get_state();
+    HAL_Delay(10);
 
   }
   /* USER CODE END 3 */
