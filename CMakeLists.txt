@@ -50,6 +50,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Src/current_sense.c
     Src/pi_controller.c
     Src/encoder.c
+    Src/foc_math.c
 
 )
 
