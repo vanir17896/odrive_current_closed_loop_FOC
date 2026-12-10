@@ -68,6 +68,7 @@
 #include "encoder_align.h"
 #include "foc_math.h"
 #include "math.h"
+#include "brake_resistor.h"
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -132,8 +133,10 @@ volatile float g_test_angle_err = 0.0f;
 
 
 
-
-
+// voltage mode 
+volatile float g_vd_cmd = 0.0f;
+volatile float g_vq_cmd = 0.01f;
+volatile dq_frame_t g_idq = {0};   /* chỉ để quan sát dòng Id/Iq trong GDB */
 
 /* USER CODE END PV */
 
@@ -241,69 +244,52 @@ int main(void)
   /* USER CODE END WHILE */
 
   /* USER CODE BEGIN 3 */
-    g_vbus = read_vbus();
+       g_vbus = read_vbus();
     g_cur = read_phase_currents();
-    (void)encoder_update();
+    bool enc_ok = encoder_update();
     g_enc = encoder_get_state();
     g_align = encoder_align_get_state();
 
-    if (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_RESET)
+    bool fault = (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_RESET) ||
+                 !enc_ok ||
+                 (g_vbus < 6.0f) ||
+                 (fabsf(g_cur.ia) > 8.0f) ||
+                 (fabsf(g_cur.ib) > 8.0f) ||
+                 (fabsf(g_cur.ic) > 8.0f);
+
+    if (fault)
     {
       motor_outputs_off();
-      g_test_mode = 0U;
+      g_motor_on = false;
     }
 
-    if (!g_align_ok || (g_test_mode == 0U))
+    if (g_motor_on && g_align_ok)
     {
-      motor_outputs_off();
-      HAL_Delay(10);
-    }
-    else if (g_test_mode == 1U)
-    {
-      /* Test 1: Khóa trục d tại g_test_theta -> kiểm tra g_enc.elec_angle có khớp không */
-      if (!pwm_outputs_is_enabled())
-      {
-        pwm_outputs_on();
-      }
-
-      dq_frame_t vdq = { g_test_vd, 0.0f };
-      limit_voltage(&vdq, g_vbus);
-      ab_frame_t vab = inverse_park(vdq, sinf(g_test_theta), cosf(g_test_theta));
-      pwm_duty_t d = svpwm(vab, g_vbus);
-      g_duty = d;
-      pwm_write(d.a, d.b, d.c);
-
-      /* Sai số góc điện trong khoảng [-pi, +pi] */
-      float err = g_enc.elec_angle - g_test_theta;
-      while (err > 3.14159265f)  { err -= ENCODER_TWO_PI; }
-      while (err < -3.14159265f) { err += ENCODER_TWO_PI; }
-      g_test_angle_err = err;
-
-      HAL_Delay(5);
-    }
-    else if (g_test_mode == 2U)
-    {
-      /* Test 2: Chạy Vq theo góc điện từ encoder -> kiểm tra quay mượt cả 2 chiều */
       if (!pwm_outputs_is_enabled())
       {
         pwm_outputs_on();
       }
 
       float theta_e = get_electrical_angle();
-      dq_frame_t vdq = { 0.0f, g_test_vq };
+      float s = sinf(theta_e);
+      float c = cosf(theta_e);
+
+      /* Tính Id/Iq thực để kiểm tra dấu cảm biến dòng */
+      g_idq = park(clarke(g_cur.ia, g_cur.ib), s, c);
+
+      /* Xuất điện áp Vd, Vq theo góc điện từ encoder */
+      dq_frame_t vdq = { g_vd_cmd, g_vq_cmd };
       limit_voltage(&vdq, g_vbus);
-      ab_frame_t vab = inverse_park(vdq, sinf(theta_e), cosf(theta_e));
+      ab_frame_t vab = inverse_park(vdq, s, c);
       pwm_duty_t d = svpwm(vab, g_vbus);
       g_duty = d;
       pwm_write(d.a, d.b, d.c);
 
-      /* Cần chu kỳ nhanh (~1 kHz) để không bị trễ pha khi motor quay */
-      HAL_Delay(1);
+      HAL_Delay(1);   /* ~1 kHz */
     }
     else
     {
       motor_outputs_off();
-      g_test_mode = 0U;
       HAL_Delay(10);
     }
   }
