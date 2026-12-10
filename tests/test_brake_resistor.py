@@ -56,7 +56,7 @@ static void setup(void) {
     assert(brake_resistor_init(&cfg));
     assert(timer.CCR3==0U && timer.CCR4==4097U);
     assert(!brake_resistor_init(&cfg));
-    assert(brake_resistor_arm(12.0f,true));
+    assert(brake_resistor_enable(12.0f,true));
     assert(!brake_resistor_update(12.0f,true));
     assert(!brake_resistor_update(12.0f,true));
     assert(brake_resistor_update(12.0f,true));
@@ -72,11 +72,11 @@ int main(void) {
     }
     assert(s_state.faults & BR_FAULT_OVERVOLTAGE);
     assert(s_state.duty>0.0f); /* OVP stops motor, dump remains operating. */
-    assert(!brake_resistor_arm(12.0f,true));
+    assert(!brake_resistor_enable(12.0f,true));
     assert(!brake_resistor_clear_faults(12.0f,true));
-    brake_resistor_disarm();
+    brake_resistor_disable();
     assert(brake_resistor_clear_faults(12.0f,true));
-    assert(brake_resistor_arm(12.0f,true));
+    assert(brake_resistor_enable(12.0f,true));
     setup();
     assert(!brake_resistor_update(NAN,true));
     assert(s_state.faults & BR_FAULT_VBUS);
@@ -97,7 +97,7 @@ int main(void) {
     interrupt_mask=1U;
     (void)brake_resistor_get_state();
     assert(interrupt_mask==1U);
-    brake_resistor_disarm();
+    brake_resistor_disable();
     assert(interrupt_mask==1U);
     setup();
     SET_BIT(timer.CR1,TIM_CR1_UDIS);

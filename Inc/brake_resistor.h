@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-typedef enum {
+typedef enum
+{
     BR_FAULT_NONE = 0U,
     BR_FAULT_CONFIG = 1U << 0,
     BR_FAULT_VBUS = 1U << 1,
@@ -14,7 +15,8 @@ typedef enum {
     BR_FAULT_PULSE_CURRENT = 1U << 5
 } brake_resistor_fault_t;
 
-typedef struct {
+typedef struct
+{
     float off_v;
     float on_v;
     float full_v;
@@ -29,30 +31,31 @@ typedef struct {
     float duty_limit;
 } brake_resistor_config_t;
 
-typedef struct {
+typedef struct
+{
     float vbus;
     float duty;
     float estimated_power_w; /* Upper estimate using minimum resistance. */
     uint32_t faults;
-    bool armed;
+    bool enabled;
     bool bootstrap_ready;
 } brake_resistor_state_t;
 
 /* Owns TIM2 CH3/CH4 exclusively. Call once AFTER MX_TIM2_Init(), motor OFF.
  * Requires the existing PWM2 CH3 active-low / CH4 active-high configuration.
- * A successful init leaves both gate commands LOW. No hardware is auto-armed.
+ * A successful init leaves both gate commands LOW. No hardware is automatically enabled.
  */
 bool brake_resistor_init(const brake_resistor_config_t *config);
 
 /* Call from main with motor OFF and ADC running. Never clears a latched fault.
  * gate_supply_ready refers to U6's GVDD supply, NOT simply nFAULT == HIGH.
  */
-bool brake_resistor_arm(float vbus, bool gate_supply_ready);
+bool brake_resistor_enable(float vbus, bool gate_supply_ready);
 
 /* Stop motor first. Both gate commands go LOW at the next TIM2 update.
- * Do not disarm merely because motor stopped: regeneration may continue.
+ * Do not disable merely because motor stopped: regeneration may continue.
  */
-void brake_resistor_disarm(void);
+void brake_resistor_disable(void);
 
 /* One call per fresh Vbus sample (~8 kHz). Returns motor permission.
  * Caller MUST turn motor PWM off on false. Keep calling after motor faults:
@@ -64,7 +67,7 @@ bool brake_resistor_update(float vbus, bool gate_supply_ready);
 /* Read a consistent snapshot from main or ISR. */
 brake_resistor_state_t brake_resistor_get_state(void);
 
-/* Explicit reset: motor OFF, disarmed, Vbus in idle range, GVDD ready.
+/* Explicit reset: motor OFF, disabled, Vbus in idle range, GVDD ready.
  * Does NOT assert the resistor is cool; caller must establish that physically.
  */
 bool brake_resistor_clear_faults(float vbus, bool gate_supply_ready);

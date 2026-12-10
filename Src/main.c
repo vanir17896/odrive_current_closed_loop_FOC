@@ -66,7 +66,17 @@
 #include "pi_controller.h" 
 #include "encoder.h"
 #include "foc_math.h"
+#include "brake_resistor.h"
 #include "math.h"
+/* Keep 1: locks motor OFF during both diagnostic and resistor load tests. */
+#define BRAKE_DIAGNOSTIC_TEST 1U
+#define BRAKE_LOAD_TEST       1U
+#define BRAKE_TEST_WAIT_MS    15000U
+#define BRAKE_TEST_DUMP_MS    1000U
+
+#if BRAKE_LOAD_TEST && !BRAKE_DIAGNOSTIC_TEST
+#error "Brake load test requires motor diagnostic lockout"
+#endif
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -112,6 +122,35 @@ volatile float g_openloop_vd = 0.35f;
 volatile float g_openloop_theta = 0.0f;
 volatile pwm_duty_t g_duty = {0};
 
+
+// Brake diagnostics and one-shot resistor test (motor always OFF).
+volatile bool g_brake_init_ok = false;
+volatile brake_resistor_state_t g_brake = {0};
+volatile uint32_t g_brake_ccr3 = 0U;
+volatile uint32_t g_brake_ccr4 = 0U;
+volatile uint32_t g_brake_adc_samples = 0U;
+volatile bool g_brake_timer_ok = false;
+volatile bool g_brake_pins_low = false;
+
+/* Set request=1 in GDB at 12 V, then continue. Never halt during the test.
+ * result: 0 idle, 1 waiting, 2 dumping, 3 completed, 4 timeout,
+ *         5 fault/driver unavailable, 6 request rejected, 7 cancelled.
+ */
+volatile bool g_brake_test_request = false;
+volatile bool g_brake_test_cancel = false;
+volatile bool g_brake_test_active = false;
+volatile uint32_t g_brake_test_result = 0U;
+volatile float g_brake_test_peak_duty = 0.0f;
+volatile float g_brake_test_peak_power_w = 0.0f;
+volatile uint32_t g_brake_test_dump_ms = 0U;
+volatile uint32_t g_brake_test_ccr3 = 0U;
+volatile uint32_t g_brake_test_ccr4 = 0U;
+
+#if BRAKE_LOAD_TEST
+static uint32_t s_brake_test_start_ms;
+static uint32_t s_brake_dump_start_ms;
+static bool s_brake_dump_started;
+#endif
 
 /* USER CODE END PV */
 
@@ -161,6 +200,118 @@ static bool motor_outputs_on(void)
     pwm_outputs_on();
     return true;
 }
+#if BRAKE_LOAD_TEST
+/* Startup SPI validation + EN_GATE are a readiness proxy, not a GVDD measurement.
+ * nFAULT low cancels this bench test conservatively, regardless of fault cause.
+ */
+static bool brake_test_driver_ready(void)
+{
+    return drv8301_is_ready() &&
+        (HAL_GPIO_ReadPin(EN_GATE_GPIO_Port, EN_GATE_Pin) == GPIO_PIN_SET) &&
+        (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_SET);
+}
+
+static void brake_test_stop(uint32_t result)
+{
+    brake_resistor_disable();
+    g_brake_test_active = false;
+    g_brake_test_result = result;
+}
+
+/* Main-context command handling, serialized against the ADC callback. */
+static void brake_test_commands(void)
+{
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+
+    if(g_brake_test_cancel)
+    {
+        g_brake_test_cancel = false;
+        g_brake_test_request = false;
+        brake_test_stop(7U);
+    }
+    else if(g_brake_test_request)
+    {
+        g_brake_test_request = false;
+        if(!g_brake_test_active)
+        {
+            float vbus = read_vbus();
+            if(g_brake_init_ok && g_adc_ok && g_cal_ok &&
+                vbus >= 11.5f && vbus <= 12.5f &&
+                brake_resistor_enable(vbus, brake_test_driver_ready()))
+            {
+                s_brake_test_start_ms = HAL_GetTick();
+                s_brake_dump_started = false;
+                g_brake_test_peak_duty = 0.0f;
+                g_brake_test_peak_power_w = 0.0f;
+                g_brake_test_dump_ms = 0U;
+                g_brake_test_ccr3 = 0U;
+                g_brake_test_ccr4 = 0U;
+                g_brake_test_result = 1U;
+                g_brake_test_active = true;
+            }
+            else
+            {
+                g_brake_test_result = 6U;
+            }
+        }
+    }
+    __set_PRIMASK(mask);
+}
+
+/* Called once per fresh Vbus sample, including when the motor is OFF. */
+static void brake_test_on_sample(void)
+{
+    uint32_t now = HAL_GetTick();
+    if(g_brake_test_active)
+    {
+        if((now - s_brake_test_start_ms) >= BRAKE_TEST_WAIT_MS)
+        {
+            brake_test_stop(4U);
+        }
+        else if(s_brake_dump_started &&
+            (now - s_brake_dump_start_ms) >= BRAKE_TEST_DUMP_MS)
+        {
+            g_brake_test_dump_ms = now - s_brake_dump_start_ms;
+            brake_test_stop(3U);
+        }
+        else
+        {
+            (void)brake_resistor_update(read_vbus(), brake_test_driver_ready());
+            brake_resistor_state_t state = brake_resistor_get_state();
+            if(state.faults != BR_FAULT_NONE)
+            {
+                brake_test_stop(5U);
+            }
+            else if(state.duty > 0.0f)
+            {
+                if(!s_brake_dump_started)
+                {
+                    s_brake_dump_started = true;
+                    s_brake_dump_start_ms = now;
+                }
+                g_brake_test_result = 2U;
+                g_brake_test_dump_ms = now - s_brake_dump_start_ms;
+                g_brake_test_ccr3 = TIM2->CCR3;
+                g_brake_test_ccr4 = TIM2->CCR4;
+                if(state.duty > g_brake_test_peak_duty)
+                {
+                    g_brake_test_peak_duty = state.duty;
+                }
+                if(state.estimated_power_w > g_brake_test_peak_power_w)
+                {
+                    g_brake_test_peak_power_w = state.estimated_power_w;
+                }
+            }
+        }
+    }
+    else
+    {
+        /* Disabled update only records Vbus; it cannot enable outputs. */
+        (void)brake_resistor_update(read_vbus(), false);
+    }
+}
+#endif
 /* USER CODE END 0 */
 
 /**
@@ -210,6 +361,33 @@ int main(void)
   pwm_init();
   current_pi_init();
 
+#if BRAKE_DIAGNOSTIC_TEST
+  /* Bench test only: 0.47 ohm +/-5%, <=5 W estimated, <=1 s per request.
+   * 30 A is a software cutoff, NOT a certified hardware current rating.
+   * Raise PSU only to 13.3 V; above ~13.4 V the pulse-current check blocks output.
+   * No claim about continuous resistor power or motor regenerative braking.
+   */
+  const brake_resistor_config_t brake_cfg =
+  {
+      .off_v = 12.6f,
+      .on_v = 13.2f,
+      .full_v = 13.8f,
+      .undervoltage_v = 8.0f,
+      .overvoltage_v = 15.0f,
+      .resistance_min_ohm = 0.47f * 0.95f,
+      .power_limit_w = 5.0f,
+#if BRAKE_LOAD_TEST
+      .pulse_current_limit_a = 30.0f,
+#else
+      .pulse_current_limit_a = 1.0f,
+#endif
+      .duty_limit = 0.10f
+  };
+  g_brake_init_ok = brake_resistor_init(&brake_cfg);
+  motor_outputs_off();
+  g_motor_on = false;
+#endif
+
   g_enc_ok = encoder_init();
 
   g_drv_ok = drv8301_init();
@@ -220,7 +398,7 @@ int main(void)
     g_cal_ok = current_offset_calibrate();
   }
 
-  if(g_drv_ok && g_adc_ok && g_cal_ok && g_enc_ok)
+  if(!BRAKE_DIAGNOSTIC_TEST && g_drv_ok && g_adc_ok && g_cal_ok && g_enc_ok)
   {
     g_motor_on = motor_outputs_on();
   }
@@ -236,6 +414,38 @@ int main(void)
   /* USER CODE END WHILE */
 
   /* USER CODE BEGIN 3 */
+#if BRAKE_DIAGNOSTIC_TEST
+    /* Never let a debugger write to g_motor_on energize the motor in this test. */
+    motor_outputs_off();
+    g_motor_on = false;
+#if BRAKE_LOAD_TEST
+    brake_test_commands();
+    /* Main-loop backup shutdown if ADC samples stop arriving. */
+    if(g_brake_test_active)
+    {
+        uint32_t mask = __get_PRIMASK();
+        __disable_irq();
+        uint32_t now = HAL_GetTick();
+        if((now - s_brake_test_start_ms) >= BRAKE_TEST_WAIT_MS ||
+            (s_brake_dump_started && (now - s_brake_dump_start_ms) >= BRAKE_TEST_DUMP_MS))
+        {
+            brake_test_stop(4U);
+        }
+        __set_PRIMASK(mask);
+    }
+#endif
+    g_brake = brake_resistor_get_state();
+    g_brake_ccr3 = TIM2->CCR3;
+    g_brake_ccr4 = TIM2->CCR4;
+    g_brake_timer_ok = g_brake_init_ok &&
+        ((TIM2->CR1 & TIM_CR1_CEN) != 0U) &&
+        (TIM2->ARR == TIM_APB1_PERIOD_CLOCKS) &&
+        (g_brake_ccr3 == 0U) &&
+        (g_brake_ccr4 == (TIM_APB1_PERIOD_CLOCKS + 1U));
+    g_brake_pins_low =
+        (HAL_GPIO_ReadPin(AUX_L_GPIO_Port, AUX_L_Pin) == GPIO_PIN_RESET) &&
+        (HAL_GPIO_ReadPin(AUX_H_GPIO_Port, AUX_H_Pin) == GPIO_PIN_RESET);
+#endif
     g_vbus = read_vbus();
     g_cur = read_phase_currents();
     (void)encoder_update();
@@ -248,7 +458,7 @@ int main(void)
 
     }
 
-    if(g_motor_on)
+    if(!BRAKE_DIAGNOSTIC_TEST && g_motor_on)
     {
       dq_frame_t vdq = {g_openloop_vd, 0.0f};
       limit_voltage(&vdq, g_vbus);
@@ -337,7 +547,19 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-  (void)current_sense_on_adc_irq(hadc);
+  if(current_sense_on_adc_irq(hadc))
+  {
+#if BRAKE_DIAGNOSTIC_TEST
+    g_brake_adc_samples++;
+#if BRAKE_LOAD_TEST
+    brake_test_on_sample();
+#else
+    (void)brake_resistor_update(read_vbus(), false);
+#endif
+    pwm_outputs_off();
+    g_motor_on = false;
+#endif
+  }
 }
 /* USER CODE END 4 */
 
