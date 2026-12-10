@@ -54,7 +54,7 @@ bool limit_voltage(dq_frame_t *vdq, float vbus)
     return false;
 }
 
-ab_frame_t inverse_pard(dq_frame_t dq, float sin_theta, float cos_theta)
+ab_frame_t inverse_park(dq_frame_t dq, float sin_theta, float cos_theta)
 {
     ab_frame_t ab;
     ab.alpha = dq.d * cos_theta - dq.q * sin_theta;

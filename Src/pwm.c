@@ -80,6 +80,34 @@ bool pwm_outputs_is_enabled(void)
 }
 
 
+static uint32_t pwm_duty_to_ccr(float duty)
+{
+    if(duty != duty)
+    {
+        return PWM_NEUTRAL_COMPARE;
+    }
+
+    if(duty < PWM_DUTY_MIN)
+    {
+        duty = PWM_DUTY_MIN;
+    }
+
+    if(duty > PWM_DUTY_MAX)
+    {
+        duty = PWM_DUTY_MAX;
+    }
+
+    return (uint32_t)((1.0f - duty) * (float)PWM_PERIOD_TICKS + 0.5f);
+}
+
+void pwm_write(float duty_a, float duty_b, float duty_c)
+{
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pwm_duty_to_ccr(duty_a));
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_2, pwm_duty_to_ccr(duty_b));
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, pwm_duty_to_ccr(duty_c));
+}
+
+
 
 
 

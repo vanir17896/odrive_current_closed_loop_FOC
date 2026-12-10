@@ -65,6 +65,8 @@
 #include "current_sense.h"
 #include "pi_controller.h" 
 #include "encoder.h"
+#include "foc_math.h"
+#include "math.h"
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
@@ -99,6 +101,17 @@ static pi_ctrl_t g_pi_q;
 // test encoder.h
 volatile bool g_enc_ok = false;
 volatile encoder_state_t g_enc = {0};
+
+
+
+
+//test open loop
+volatile bool g_motor_on = false;
+volatile bool g_openloop_spin = true;
+volatile float g_openloop_vd = 0.35f;
+volatile float g_openloop_theta = 0.0f;
+volatile pwm_duty_t g_duty = {0};
+
 
 /* USER CODE END PV */
 
@@ -207,6 +220,11 @@ int main(void)
     g_cal_ok = current_offset_calibrate();
   }
 
+  if(g_drv_ok && g_adc_ok && g_cal_ok && g_enc_ok)
+  {
+    g_motor_on = motor_outputs_on();
+  }
+
 
   /* USER CODE END 2 */
 
@@ -222,8 +240,37 @@ int main(void)
     g_cur = read_phase_currents();
     (void)encoder_update();
     g_enc = encoder_get_state();
-    HAL_Delay(10);
+  
+    if(HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_RESET)
+    {
+      motor_outputs_off();
+      g_motor_on = false;
 
+    }
+
+    if(g_motor_on)
+    {
+      dq_frame_t vdq = {g_openloop_vd, 0.0f};
+      limit_voltage(&vdq, g_vbus);
+      ab_frame_t vab = inverse_park(vdq, sinf(g_openloop_theta), cosf(g_openloop_theta));
+      pwm_duty_t d = svpwm(vab, g_vbus);
+      g_duty = d;
+      pwm_write(d.a, d.b, d.c);
+
+      if(g_openloop_spin)
+      {
+        g_openloop_theta += 0.1f;
+        if(g_openloop_theta >= ENCODER_TWO_PI)
+        {
+          g_openloop_theta  -= ENCODER_TWO_PI;
+        }
+      }
+    }
+    else
+    {
+      motor_outputs_off();
+    }
+    HAL_Delay(10);
   }
   /* USER CODE END 3 */
 

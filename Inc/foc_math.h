@@ -41,7 +41,7 @@ dq_frame_t park(ab_frame_t ab, float sin_theta, float cos_theta);
 bool limit_voltage(dq_frame_t *vdq, float vbus);
 
 /* Inverse Park: Vd, Vq -> Valpha, Vbeta */
-ab_frame_t inverse_pard(dq_frame_t dq, float sin_theta, float cos_theta);
+ab_frame_t inverse_park(dq_frame_t dq, float sin_theta, float cos_theta);
 
 /* SVPWM */
 pwm_duty_t svpwm(ab_frame_t vab, float vbus);

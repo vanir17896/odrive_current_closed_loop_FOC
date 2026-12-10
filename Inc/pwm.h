@@ -16,6 +16,13 @@
 #define PWM_CURRENT_LOOP_HZ     (PWM_FREQ_HZ / (float)(TIM_1_8_RCR + 1U))
 #define PWM_CURRENT_LOOP_TS     (1.0f / PWM_CURRENT_LOOP_HZ)
 
+
+#define PWM_DUTY_MIN            0.04f
+#define PWM_DUTY_MAX            0.96f
+
+
+
+
 /* config TIM1 to activate TRGO ADC, keep MOE = 0 */
 void pwm_init(void);
 
@@ -35,7 +42,8 @@ bool pwm_outputs_is_enabled(void);
 bool pwm_is_bottom_sample(void);
 
 
-
+/* Write 3-phase duties [0..1] to TIM1 CH1/CH2/CH3 (PWM2 mode) */
+void pwm_write(float duty_a, float duty_b, float duty_c);
 
 
 
