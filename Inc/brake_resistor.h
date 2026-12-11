@@ -67,6 +67,9 @@ bool brake_resistor_update(float vbus, bool gate_supply_ready);
 /* Read a consistent snapshot from main or ISR. */
 brake_resistor_state_t brake_resistor_get_state(void);
 
+/* Motor permission: enabled, bootstrap primed and no latched brake faults. */
+bool brake_resistor_is_ready(void);
+
 /* Explicit reset: motor OFF, disabled, Vbus in idle range, GVDD ready.
  * Does NOT assert the resistor is cool; caller must establish that physically.
  */

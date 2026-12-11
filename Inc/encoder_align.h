@@ -3,12 +3,13 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "power_config.h"
 
 /* Alignment tuning & safety limits (A2212 1000KV on ODrive v3.6) */
 #define ENCODER_ALIGN_VD_V              0.35f
 #define ENCODER_ALIGN_SWEEP_ELEC_REVS   2.0f
-#define ENCODER_ALIGN_VBUS_MIN_V        6.0f
-#define ENCODER_ALIGN_VBUS_MAX_V        56.0f
+#define ENCODER_ALIGN_VBUS_MIN_V        POWER_VBUS_MIN_V
+#define ENCODER_ALIGN_VBUS_MAX_V        POWER_VBUS_MAX_V
 #define ENCODER_ALIGN_MAX_CURR_A        5.0f
 #define ENCODER_ALIGN_PP_TOLERANCE      0.5f
 
@@ -22,7 +23,8 @@ typedef enum
     ENCODER_ALIGN_ERR_OVERCURRENT,
     ENCODER_ALIGN_ERR_ENCODER,
     ENCODER_ALIGN_ERR_NO_MOVEMENT,
-    ENCODER_ALIGN_ERR_POLE_PAIRS
+    ENCODER_ALIGN_ERR_POLE_PAIRS,
+    ENCODER_ALIGN_ERR_BRAKE
 } encoder_align_status_t;
 
 typedef struct

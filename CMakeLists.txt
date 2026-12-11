@@ -53,6 +53,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Src/encoder_align.c
     Src/foc_math.c
     Src/brake_resistor.c
+    Src/motor_foc.c
+
 
 )
 

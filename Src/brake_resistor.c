@@ -244,6 +244,13 @@ brake_resistor_state_t brake_resistor_get_state(void)
     return result;
 }
 
+bool brake_resistor_is_ready(void)
+{
+    brake_resistor_state_t state = brake_resistor_get_state();
+    return state.enabled && state.bootstrap_ready &&
+           state.faults == BR_FAULT_NONE;
+}
+
 
 bool brake_resistor_clear_faults(float vbus, bool gate_supply_ready)
 {

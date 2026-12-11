@@ -49,125 +49,88 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "stm32f4xx_hal.h"
-#include "cmsis_os.h"
 #include "adc.h"
-#include "can.h"
 #include "dma.h"
 #include "spi.h"
 #include "tim.h"
-#include "usart.h"
-#include "usb_device.h"
 #include "gpio.h"
 
 /* USER CODE BEGIN Includes */
 #include "drv8301.h"
 #include "pwm.h"
 #include "current_sense.h"
-#include "pi_controller.h" 
 #include "encoder.h"
 #include "encoder_align.h"
-#include "foc_math.h"
-#include "math.h"
+#include "motor_foc.h"
 #include "brake_resistor.h"
+#include "power_config.h"
 /* USER CODE END Includes */
 
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-/* Private variables ---------------------------------------------------------*/
-
-//test drv8301.h
+/* Startup results for debugger inspection. */
+volatile bool g_enc_ok = false;
 volatile bool g_drv_ok = false;
-volatile drv8301_faults_t g_drv_faults = {0};
-
-//test pwm.h
-volatile uint32_t g_pwm_cnt = 0;
-volatile bool g_pwm_moe_after_sampling = true;  // mong doi: false
-volatile bool g_pwm_moe_after_on = false;       // mong doi: true
-
-
-//test current_sense.h
 volatile bool g_adc_ok = false;
 volatile bool g_cal_ok = false;
-volatile uint32_t g_sample_hz = 0;
-volatile current_sense_state_t g_cs = {0};
-
-volatile float g_vbus = 0;
-volatile phase_currents_t g_cur = {0};
-
-// pi_controller.h
-static pi_ctrl_t g_pi_d;
-static pi_ctrl_t g_pi_q;
-
-
-// test encoder.h
-volatile bool g_enc_ok = false;
-volatile encoder_state_t g_enc = {0};
-
-// test encoder_align.h
 volatile bool g_align_ok = false;
-volatile encoder_align_state_t g_align = {0};
+volatile bool g_brake_ok = false;
 
+/* Current-control commands: Id/Iq in amperes. */
+volatile bool g_motor_cmd = false;
+volatile float g_id_ref = 0.0f;
+volatile float g_iq_ref = 0.0f;
 
+/* FOC telemetry: running, faults, Vbus, angle, Id/Iq, Vd/Vq and duty. */
+volatile motor_foc_state_t g_foc = {0};
+volatile brake_resistor_state_t g_brake = {0};
 
-
-//test open loop
-volatile bool g_motor_on = false;
-volatile bool g_openloop_spin = true;
-volatile float g_openloop_vd = 0.35f;
-volatile float g_openloop_theta = 0.0f;
-volatile pwm_duty_t g_duty = {0};
-
-
-
-/* Test mode sau khi encoder_align() chạy xong:
- *  0 = OFF (xem kết quả align + xoay tay kiểm tra elec_angle)
- *  1 = Lock tĩnh (cấp Vd ở góc g_test_theta, so sánh với g_enc.elec_angle)
- *  2 = Quay bằng Vq dùng get_electrical_angle() (test +0.35f và -0.35f)
- */
-volatile uint8_t g_test_mode = 0U;
-volatile float g_test_vd = 0.35f;
-volatile float g_test_vq = 0.35f;
-volatile float g_test_theta = 0.0f;
-volatile float g_test_angle_err = 0.0f;
-
-
-
-// voltage mode 
-volatile float g_vd_cmd = 0.0f;
-volatile float g_vq_cmd = 0.01f;
-volatile dq_frame_t g_idq = {0};   /* chỉ để quan sát dòng Id/Iq trong GDB */
-
+static const brake_resistor_config_t s_brake_config = {
+    .off_v = POWER_BRAKE_OFF_V,
+    .on_v = POWER_BRAKE_ON_V,
+    .full_v = POWER_BRAKE_FULL_V,
+    .undervoltage_v = POWER_VBUS_MIN_V,
+    .overvoltage_v = POWER_VBUS_MAX_V,
+    .resistance_min_ohm = POWER_BRAKE_RESISTANCE_MIN_OHM,
+    .power_limit_w = POWER_BRAKE_LIMIT_W,
+    .pulse_current_limit_a = POWER_BRAKE_PULSE_LIMIT_A,
+    .duty_limit = POWER_BRAKE_DUTY_LIMIT,
+};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
-void MX_FREERTOS_Init(void);
 
 /* USER CODE BEGIN PFP */
-/* Private function prototypes -----------------------------------------------*/
-static void current_pi_init(void);
-static void motor_outputs_off(void);
+static bool brake_start(void);
 
 /* USER CODE END PFP */
 
 /* USER CODE BEGIN 0 */
-static void current_pi_init(void)
+static bool brake_start(void)
 {
-    /* Safe starting gains; tune with motor R and L later */
-    const float kp = 0.1f;
-    const float ki = 20.0f;
-    const float v_limit = 6.0f;
+    if (!brake_resistor_enable(read_vbus(), drv8301_gate_supply_is_ready()))
+    {
+        return false;
+    }
 
-    pi_init(&g_pi_d, kp, ki, PWM_CURRENT_LOOP_TS, -v_limit, v_limit);
-    pi_init(&g_pi_q, kp, ki, PWM_CURRENT_LOOP_TS, -v_limit, v_limit);
-}
-
-static void motor_outputs_off(void)
-{
-    pwm_outputs_off();
-    pi_reset(&g_pi_d);
-    pi_reset(&g_pi_q);
+    /* ADC IRQ primes the bootstrap while motor PWM stays off. */
+    uint32_t start_ms = HAL_GetTick();
+    while ((HAL_GetTick() - start_ms) < 20U)
+    {
+        g_brake = brake_resistor_get_state();
+        if (g_brake.faults != BR_FAULT_NONE)
+        {
+            return false;
+        }
+        if (brake_resistor_is_ready())
+        {
+            return true;
+        }
+        HAL_Delay(1U);
+    }
+    return false;
 }
 
 /* USER CODE END 0 */
@@ -204,36 +167,40 @@ int main(void)
   MX_DMA_Init();
   MX_ADC1_Init();
   MX_ADC2_Init();
-  MX_CAN1_Init();
   MX_TIM1_Init();
-  MX_TIM8_Init();
-  MX_TIM3_Init();
-  MX_TIM4_Init();
   MX_SPI3_Init();
   MX_ADC3_Init();
   MX_TIM2_Init();
-  MX_UART4_Init();
-  // MX_TIM5_Init();
-  MX_TIM13_Init();
   /* USER CODE BEGIN 2 */
   pwm_init();
-  current_pi_init();
-
+  const bool brake_initialized = brake_resistor_init(&s_brake_config);
 
   g_enc_ok = encoder_init();
-
   g_drv_ok = drv8301_init();
-  if(g_drv_ok)
+  if (g_drv_ok)
   {
     g_adc_ok = adc_start();
-    pwm_sampling_start();
-    g_cal_ok = current_offset_calibrate();
+    if (g_adc_ok)
+    {
+      pwm_sampling_start();
+      g_cal_ok = current_offset_calibrate();
+    }
   }
 
-  motor_outputs_off();
-  g_motor_on = false;
-  g_align_ok = encoder_align();
+  pwm_outputs_off();
+  if (brake_initialized && g_drv_ok && g_adc_ok && g_cal_ok)
+  {
+    g_brake_ok = brake_start();
+  }
 
+  /* Align only after the dump path is ready. ADC IRQ keeps it serviced. */
+  if (g_enc_ok && g_brake_ok)
+  {
+    g_align_ok = encoder_align();
+  }
+
+  /* Owns the current PI controllers and the ADC-driven FOC loop. */
+  motor_foc_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -244,54 +211,27 @@ int main(void)
   /* USER CODE END WHILE */
 
   /* USER CODE BEGIN 3 */
-       g_vbus = read_vbus();
-    g_cur = read_phase_currents();
-    bool enc_ok = encoder_update();
-    g_enc = encoder_get_state();
-    g_align = encoder_align_get_state();
+    g_foc = motor_foc_get_state();
+    g_brake = brake_resistor_get_state();
 
-    bool fault = (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_RESET) ||
-                 !enc_ok ||
-                 (g_vbus < 6.0f) ||
-                 (fabsf(g_cur.ia) > 8.0f) ||
-                 (fabsf(g_cur.ib) > 8.0f) ||
-                 (fabsf(g_cur.ic) > 8.0f);
-
-    if (fault)
+    if (g_motor_cmd && !g_foc.running)
     {
-      motor_outputs_off();
-      g_motor_on = false;
-    }
-
-    if (g_motor_on && g_align_ok)
-    {
-      if (!pwm_outputs_is_enabled())
+      if (!motor_foc_start())
       {
-        pwm_outputs_on();
+        g_motor_cmd = false;
       }
-
-      float theta_e = get_electrical_angle();
-      float s = sinf(theta_e);
-      float c = cosf(theta_e);
-
-      /* Tính Id/Iq thực để kiểm tra dấu cảm biến dòng */
-      g_idq = park(clarke(g_cur.ia, g_cur.ib), s, c);
-
-      /* Xuất điện áp Vd, Vq theo góc điện từ encoder */
-      dq_frame_t vdq = { g_vd_cmd, g_vq_cmd };
-      limit_voltage(&vdq, g_vbus);
-      ab_frame_t vab = inverse_park(vdq, s, c);
-      pwm_duty_t d = svpwm(vab, g_vbus);
-      g_duty = d;
-      pwm_write(d.a, d.b, d.c);
-
-      HAL_Delay(1);   /* ~1 kHz */
     }
-    else
+    else if (!g_motor_cmd && g_foc.running)
     {
-      motor_outputs_off();
-      HAL_Delay(10);
+      motor_foc_stop();
     }
+
+    if (g_foc.running)
+    {
+      motor_foc_set_current_ref(g_id_ref, g_iq_ref);
+    }
+
+    HAL_Delay(5);
   }
   /* USER CODE END 3 */
 
@@ -358,7 +298,7 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-  (void)current_sense_on_adc_irq(hadc);
+    motor_foc_on_adc_irq(hadc);
 }
 /* USER CODE END 4 */
 

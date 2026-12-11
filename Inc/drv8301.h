@@ -58,6 +58,11 @@ bool drv8301_transfer(uint16_t tx_word, uint16_t *rx_word);
 
 bool drv8301_is_ready(void);
 
+/* No SPI: successful initialization (including GVDD fault checks), live
+ * EN_GATE and nFAULT. This is a readiness indication, not a GVDD measurement.
+ */
+bool drv8301_gate_supply_is_ready(void);
+
 drv8301_faults_t drv8301_read_faults(void);
 
 

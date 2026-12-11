@@ -179,4 +179,11 @@ bool drv8301_is_ready(void)
     return s_drv_ready;
 }
 
+bool drv8301_gate_supply_is_ready(void)
+{
+    return s_drv_ready &&
+           HAL_GPIO_ReadPin(EN_GATE_GPIO_Port, EN_GATE_Pin) == GPIO_PIN_SET &&
+           HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_SET;
+}
+
 

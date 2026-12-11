@@ -5,6 +5,10 @@
 #include "current_sense.h"
 #include "encoder.h"
 #include "foc_math.h"
+#include "motor_foc.h"
+#if MOTOR_FOC_USE_BRAKE_RESISTOR
+#include "brake_resistor.h"
+#endif
 #include <math.h>
 #include <stddef.h>
 
@@ -52,6 +56,12 @@ static void apply_dq_voltage(float vd, float vq, float theta_elec, float vbus)
 
 static bool align_safety_check(float *vbus_out, float *mech_out)
 {
+#if MOTOR_FOC_USE_BRAKE_RESISTOR
+    if (!brake_resistor_is_ready())
+    {
+        return align_fail(ENCODER_ALIGN_ERR_BRAKE);
+    }
+#endif
     if (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_RESET)
     {
         return align_fail(ENCODER_ALIGN_ERR_DRV_FAULT);

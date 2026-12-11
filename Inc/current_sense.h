@@ -20,7 +20,7 @@
 #define ADC_FULL_SCALE          4096.0f
 #define VBUS_DIVIDER_RATIO      19.0f   /* 56V board: (18k + 1k) / 1k */
 #define SHUNT_RESISTANCE_OHM    0.0005f /* 0.5mOhm */
-#define CURRENT_SENSE_SIGN      (-1.0f)
+#define CURRENT_SENSE_SIGN      (1.0f)
 
 
 typedef struct
