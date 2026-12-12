@@ -97,6 +97,11 @@ static const brake_resistor_config_t s_brake_config = {
     .pulse_current_limit_a = POWER_BRAKE_PULSE_LIMIT_A,
     .duty_limit = POWER_BRAKE_DUTY_LIMIT,
 };
+
+
+volatile uint8_t g_ctrl_mode = 0U;   /* 0 = CURRENT, 1 = SPEED */
+volatile float g_vel_ref = 0.0f;     /* Tốc độ đặt (rad/s) */
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -228,9 +233,18 @@ int main(void)
 
     if (g_foc.running)
     {
-      motor_foc_set_current_ref(g_id_ref, g_iq_ref);
+      motor_foc_mode_t mode = (g_ctrl_mode == 1U) ? MOTOR_FOC_MODE_SPEED : MOTOR_FOC_MODE_CURRENT;
+      motor_foc_set_mode(mode);
+      if (mode == MOTOR_FOC_MODE_SPEED)
+      {
+        motor_foc_set_vel_ref(g_vel_ref);
+      }
+      else
+      {
+        motor_foc_set_current_ref(g_id_ref, g_iq_ref);
+      }
     }
-
+  
     HAL_Delay(5);
   }
   /* USER CODE END 3 */

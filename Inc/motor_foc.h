@@ -19,6 +19,16 @@
 /* TIM2 brake resistor is initialized and enabled before alignment in main. */
 #define MOTOR_FOC_USE_BRAKE_RESISTOR    1
 
+#define MOTOR_FOC_VEL_KP_DEFAULT        0.005f   /* A / (rad/s) - khởi đầu nhỏ cho A2212 */
+#define MOTOR_FOC_VEL_KI_DEFAULT        0.0f     /* Test Kp trước, sau tăng lên ~0.05f */
+#define MOTOR_FOC_VEL_ACCEL_RAD_S2      200.0f   /* Ramp gia tốc tối đa (rad/s^2) */
+
+typedef enum
+{
+    MOTOR_FOC_MODE_CURRENT = 0,
+    MOTOR_FOC_MODE_SPEED   = 1
+} motor_foc_mode_t;
+
 typedef enum
 {
     MOTOR_FOC_FAULT_NONE        = 0U,
@@ -44,6 +54,10 @@ typedef struct
     float vq;
     pwm_duty_t duty;
     uint32_t loop_count;
+    motor_foc_mode_t mode;
+    float pos_rad;
+    float vel_rad_s;
+    float vel_ref;
 } motor_foc_state_t;
 
 /* Call ONCE in main() AFTER current_offset_calibrate() and encoder_align().
@@ -75,5 +89,9 @@ void motor_foc_on_adc_irq(ADC_HandleTypeDef *hadc);
 
 /* Consistent snapshot for main() / GDB inspection */
 motor_foc_state_t motor_foc_get_state(void);
+
+void motor_foc_set_mode(motor_foc_mode_t mode);
+void motor_foc_set_vel_ref(float vel_rad_s);
+void motor_foc_set_vel_pi(float kp, float ki);
 
 #endif

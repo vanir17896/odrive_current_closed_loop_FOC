@@ -11,6 +11,8 @@
 #define ENCODER_TWO_PI      6.28318530718f
 #define MOTOR_POLE_PAIRS    7U //A2212 1000KV
 
+#define ENCODER_PLL_BW_RAD_S           200.0f /* Bandwidth PLL (Rad/s) */
+
 typedef struct 
 {
     uint16_t raw_angle;
@@ -41,5 +43,13 @@ bool encoder_is_valid(void);
 encoder_state_t encoder_get_state(void);
 
 
+
+void encoder_pll_reset(void);
+
+void encoder_pll_update(float ts);
+
+float encoder_get_pos_rad(void); // pos: rad
+
+float encoder_get_vel_rad_s(void); // vel: rad/s
 
 #endif

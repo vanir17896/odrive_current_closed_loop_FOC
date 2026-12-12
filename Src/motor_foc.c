@@ -6,6 +6,7 @@
 #include "encoder.h"
 #include "encoder_align.h"
 #include "pi_controller.h"
+
 #if MOTOR_FOC_USE_BRAKE_RESISTOR
 #include "brake_resistor.h"
 #endif
@@ -20,6 +21,12 @@ static volatile uint32_t s_faults = MOTOR_FOC_FAULT_NONE;
 static volatile float s_id_ref = 0.0f;
 static volatile float s_iq_ref = 0.0f;
 static volatile motor_foc_state_t s_state = {0};
+
+static pi_ctrl_t s_pi_vel;
+static volatile motor_foc_mode_t s_mode = MOTOR_FOC_MODE_CURRENT;
+static volatile float s_vel_ref = 0.0f;
+static volatile float s_vel_ramp = 0.0f;
+
 
 static uint32_t irq_lock(void)
 {
@@ -47,13 +54,17 @@ static void foc_trip(uint32_t fault_bit)
     s_faults |= fault_bit;
     s_id_ref = 0.0f;
     s_iq_ref = 0.0f;
+    s_vel_ref = 0.0f;
+    s_vel_ramp = 0.0f;
     pi_reset(&s_pi_d);
     pi_reset(&s_pi_q);
+    pi_reset(&s_pi_vel);
 
     s_state.running = false;
     s_state.faults = s_faults;
     s_state.id_ref = 0.0f;
     s_state.iq_ref = 0.0f;
+    s_state.vel_ref = 0.0f;
     s_state.vd = 0.0f;
     s_state.vq = 0.0f;
 }
@@ -67,7 +78,12 @@ void motor_foc_init(void)
     s_faults = MOTOR_FOC_FAULT_NONE;
     s_id_ref = 0.0f;
     s_iq_ref = 0.0f;
+    s_mode = MOTOR_FOC_MODE_CURRENT;
+    s_vel_ref = 0.0f;
+    s_vel_ramp = 0.0f;
     s_state = (motor_foc_state_t){0};
+
+    encoder_pll_reset();
 
     pi_init(&s_pi_d,
             MOTOR_FOC_KP_DEFAULT,
@@ -81,6 +97,12 @@ void motor_foc_init(void)
             PWM_CURRENT_LOOP_TS,
             -MOTOR_FOC_V_LIMIT_DEFAULT,
             MOTOR_FOC_V_LIMIT_DEFAULT);
+    pi_init(&s_pi_vel,
+            MOTOR_FOC_VEL_KP_DEFAULT,
+            MOTOR_FOC_VEL_KI_DEFAULT,
+            PWM_CURRENT_LOOP_TS,
+            -MOTOR_FOC_MAX_REF_CURR_A,
+            MOTOR_FOC_MAX_REF_CURR_A);
 
     s_initialized = true;
     irq_unlock(mask);
@@ -106,11 +128,15 @@ bool motor_foc_start(void)
     {
         s_id_ref = 0.0f;
         s_iq_ref = 0.0f;
+        s_vel_ref = 0.0f;
+        s_vel_ramp = encoder_get_vel_rad_s();
         pi_reset(&s_pi_d);
         pi_reset(&s_pi_q);
+        pi_reset(&s_pi_vel);
         pwm_outputs_on();
         s_running = true;
         s_state.running = true;
+        s_state.vel_ref = 0.0f;
     }
 
     irq_unlock(mask);
@@ -125,12 +151,16 @@ void motor_foc_stop(void)
     s_running = false;
     s_id_ref = 0.0f;
     s_iq_ref = 0.0f;
+    s_vel_ref = 0.0f;
+    s_vel_ramp = 0.0f;
     pi_reset(&s_pi_d);
     pi_reset(&s_pi_q);
+    pi_reset(&s_pi_vel);
 
     s_state.running = false;
     s_state.id_ref = 0.0f;
     s_state.iq_ref = 0.0f;
+    s_state.vel_ref = 0.0f;
     s_state.vd = 0.0f;
     s_state.vq = 0.0f;
 
@@ -193,16 +223,69 @@ void motor_foc_set_pi(float kp, float ki, float v_limit)
     irq_unlock(mask);
 }
 
+void motor_foc_set_mode(motor_foc_mode_t mode)
+{
+    if ((mode != MOTOR_FOC_MODE_CURRENT) && (mode != MOTOR_FOC_MODE_SPEED))
+    {
+        return;
+    }
+
+    uint32_t mask = irq_lock();
+    if (s_mode != mode)
+    {
+        s_mode = mode;
+        pi_reset(&s_pi_vel);
+        s_vel_ramp = encoder_get_vel_rad_s();
+        s_state.mode = mode;
+    }
+    irq_unlock(mask);
+}
+
+void motor_foc_set_vel_ref(float vel_rad_s)
+{
+    if (!isfinite(vel_rad_s))
+    {
+        return;
+    }
+
+    uint32_t mask = irq_lock();
+    s_vel_ref = vel_rad_s;
+    irq_unlock(mask);
+}
+
+void motor_foc_set_vel_pi(float kp, float ki)
+{
+    if (!isfinite(kp) || !isfinite(ki) || (kp < 0.0f) || (ki < 0.0f))
+    {
+        return;
+    }
+
+    uint32_t mask = irq_lock();
+    s_pi_vel.kp = kp;
+    s_pi_vel.ki = ki;
+    irq_unlock(mask);
+}
+
 static void current_loop(void)
 {
     bool nfault_ok = (HAL_GPIO_ReadPin(nFAULT_GPIO_Port, nFAULT_Pin) == GPIO_PIN_SET);
     float vbus = read_vbus();
     phase_currents_t cur = read_phase_currents();
     bool enc_ok = encoder_update();
+    if (enc_ok)
+    {
+        encoder_pll_update(PWM_CURRENT_LOOP_TS);
+    }
     float theta_e = get_electrical_angle();
+    float pos_rad = encoder_get_pos_rad();
+    float vel_rad_s = encoder_get_vel_rad_s();
 
     s_state.vbus = vbus;
     s_state.elec_angle = theta_e;
+    s_state.pos_rad = pos_rad;
+    s_state.vel_rad_s = vel_rad_s;
+    s_state.mode = s_mode;
+    s_state.vel_ref = s_vel_ref;
     s_state.loop_count++;
 
     if (!s_running)
@@ -243,9 +326,29 @@ static void current_loop(void)
     float c = cosf(theta_e);
     dq_frame_t idq = park(clarke(cur.ia, cur.ib), s, c);
 
-    /* 3. Current PI controllers */
+    /* 3. Speed PI (if SPEED mode) + Current PI controllers */
     float id_ref = s_id_ref;
     float iq_ref = s_iq_ref;
+    if (s_mode == MOTOR_FOC_MODE_SPEED)
+    {
+        float step = MOTOR_FOC_VEL_ACCEL_RAD_S2 * PWM_CURRENT_LOOP_TS;
+        float target = s_vel_ref;
+        if (target > (s_vel_ramp + step))
+        {
+            s_vel_ramp += step;
+        }
+        else if (target < (s_vel_ramp - step))
+        {
+            s_vel_ramp -= step;
+        }
+        else
+        {
+            s_vel_ramp = target;
+        }
+
+        id_ref = 0.0f;
+        iq_ref = pi_update(&s_pi_vel, s_vel_ramp - vel_rad_s);
+    }
     dq_frame_t vdq;
     vdq.d = pi_update(&s_pi_d, id_ref - idq.d);
     vdq.q = pi_update(&s_pi_q, iq_ref - idq.q);
